@@ -1,9 +1,13 @@
 import * as vscode from 'vscode';
 import { Priority, Type, Context, Meta } from './shared/constants';
 import { formatDisplay, clearConfigCache, getTicketBaseUrl } from './shared/config';
+import { findBadges, overlapsAnyLine } from './shared/badges';
+
+// TODO: [low] [feature] [test] Add integration tests for badge decorations with @vscode/test-electron
 
 let decorationTypes: Map<string, vscode.TextEditorDecorationType> = new Map();
 let decorationsEnabled = true;
+let badgeDecorationType: vscode.TextEditorDecorationType | undefined;
 
 // Style-Definition for all Emoji-Decorations
 const emojiDecorationStyle = {
@@ -100,6 +104,12 @@ export function activate(context: vscode.ExtensionContext) {
         }
     }, null, context.subscriptions);
 
+    vscode.window.onDidChangeTextEditorSelection(event => {
+        if (event.textEditor === activeEditor && decorationsEnabled) {
+            updateDecorations(event.textEditor);
+        }
+    }, null, context.subscriptions);
+
     vscode.workspace.onDidChangeTextDocument(event => {
         if (activeEditor && event.document === activeEditor.document && decorationsEnabled) {
             updateDecorations(activeEditor);
@@ -111,6 +121,7 @@ function recreateDecorations(activeEditor: vscode.TextEditor | undefined) {
     // Dispose old decorations
     decorationTypes.forEach(decoration => decoration.dispose());
     decorationTypes.clear();
+    badgeDecorationType?.dispose();
     
     // Create new decorations with updated config
     createDecorationTypes();
@@ -168,22 +179,52 @@ function createDecorationTypes() {
                 },
                 ...emojiDecorationStyle
             }));
-        } else {
-            // For other meta tags, only replace the key part (e.g., "author:" → emoji)
-            const displayText = formatDisplay('meta', metaName.toLowerCase());
-            decorationTypes.set(metaName + ':', vscode.window.createTextEditorDecorationType({
-                before: {
-                    contentText: displayText,
-                },
-                ...emojiDecorationStyle
-            }));
         }
     });
+
+    badgeDecorationType = vscode.window.createTextEditorDecorationType({
+        before: {
+            border: '1px solid',
+            borderColor: new vscode.ThemeColor('editorWidget.border'),
+            backgroundColor: new vscode.ThemeColor('editorWidget.background'),
+            color: new vscode.ThemeColor('editor.foreground'),
+            margin: '0 2px',
+            textDecoration: 'none; border-radius: 4px; padding: 0 6px;'
+        },
+        ...emojiDecorationStyle
+    });
+}
+
+function getBadgeDecorations(editor: vscode.TextEditor, lineContent: string, startPos: number): vscode.DecorationOptions[] {
+    const selectionLines = editor.selections.map(selection => ({
+        startLine: selection.start.line,
+        endLine: selection.end.line
+    }));
+    const decorations: vscode.DecorationOptions[] = [];
+
+    for (const badge of findBadges(lineContent)) {
+        const start = startPos + badge.offset;
+        const range = new vscode.Range(
+            editor.document.positionAt(start),
+            editor.document.positionAt(start + badge.length)
+        );
+        if (overlapsAnyLine({ startLine: range.start.line, endLine: range.end.line }, selectionLines)) {
+            continue;
+        }
+        decorations.push({
+            range,
+            renderOptions: {
+                before: { contentText: `${formatDisplay('meta', badge.metaName)} ${badge.value}` }
+            }
+        });
+    }
+    return decorations;
 }
 
 function updateDecorations(editor: vscode.TextEditor) {
     const text = editor.document.getText();
     const decorationsMap: Map<string, vscode.DecorationOptions[]> = new Map();
+    const badgeDecorations: vscode.DecorationOptions[] = [];
 
     // Initialize decoration arrays
     decorationTypes.forEach((_, key) => {
@@ -197,6 +238,7 @@ function updateDecorations(editor: vscode.TextEditor) {
     while ((match = todoRegex.exec(text)) !== null) {
         const lineContent = match[1];
         const startPos = match.index + match[0].indexOf(match[1]);
+        badgeDecorations.push(...getBadgeDecorations(editor, lineContent, startPos));
 
         // Check for all keys in the line
         decorationTypes.forEach((decorationType, key) => {
@@ -221,6 +263,10 @@ function updateDecorations(editor: vscode.TextEditor) {
         });
     }
 
+    if (badgeDecorationType) {
+        editor.setDecorations(badgeDecorationType, badgeDecorations);
+    }
+
     // Apply all decorations
     decorationsMap.forEach((decorations, key) => {
         const decorationType = decorationTypes.get(key);
@@ -234,6 +280,9 @@ function clearDecorations(editor: vscode.TextEditor) {
     decorationTypes.forEach(decorationType => {
         editor.setDecorations(decorationType, []);
     });
+    if (badgeDecorationType) {
+        editor.setDecorations(badgeDecorationType, []);
+    }
 }
 
 export function deactivate() {

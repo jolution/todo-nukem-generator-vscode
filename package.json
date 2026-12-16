@@ -11,7 +11,7 @@
     "theme": "dark"
   },
   "description": "TODO NUKEM - A VSCode extension for creating and managing TODO NUKEM comments with filters and snippets",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "engines": {
     "vscode": "^1.88.0"
   },
@@ -22,7 +22,8 @@
     "open-in-browser": "vscode-test-web --extensionDevelopmentPath=. .",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
-    "export-l10n": "npx @vscode/l10n-dev export -o ./l10n ./src"
+    "export-l10n": "npx @vscode/l10n-dev export -o ./l10n ./src",
+    "test": "vitest run"
   },
   "l10n": "./l10n",
   "license": "SEE LICENSE IN LICENSE.md",
@@ -238,6 +239,7 @@
     "@vscode/l10n-dev": "^0.0.35",
     "@vscode/test-web": "^0.0.76",
     "@vscode/vsce": "^3.7.1",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
   }
 }
